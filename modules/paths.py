@@ -16,7 +16,11 @@ def asset(relative):
 def launch(module):
     if module not in APPLICATIONS:
         raise ValueError("Unknown application")
-    subprocess.Popen([sys.executable, "-m", f"modules.{module}"], cwd=ROOT)
+    if getattr(sys, "frozen", False):
+        command = [sys.executable, "--app", module]
+    else:
+        command = [sys.executable, "-m", f"modules.{module}"]
+    subprocess.Popen(command, cwd=ROOT)
 
 
 def set_icon(root):

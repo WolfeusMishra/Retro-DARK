@@ -8,3 +8,9 @@ venv/
 .env
 .DS_Store
 captured_photo.jpg
+
+# Windows installer build outputs
+build/
+dist/
+release/
+*.spec

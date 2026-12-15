@@ -104,25 +104,27 @@ def organize_button_clicked():
         result_label.config(text=result_message)
 
 
-root = tk.Tk()
-root.title("DARK File Organizer")
-root.geometry("996x664")
-root.configure(bg="black")
+
+def main():
+    global result_label
+    root = tk.Tk()
+    root.title("DARK File Organizer")
+    root.geometry("996x664")
+    root.configure(bg="black")
 
 
-title_label = tk.Label(root, text="DARK File Organizer", font=("Helvetica", 24), fg="white", bg="black")
-title_label.pack(pady=20)
+    title_label = tk.Label(root, text="DARK File Organizer", font=("Helvetica", 24), fg="white", bg="black")
+    title_label.pack(pady=20)
 
-organize_button = tk.Button(root, text="Organize Files", command=organize_button_clicked, font=("Helvetica", 18))
-organize_button.pack()
+    organize_button = tk.Button(root, text="Organize Files", command=organize_button_clicked, font=("Helvetica", 18))
+    organize_button.pack()
 
-result_label = tk.Label(root, text="", font=("Helvetica", 14), fg="white", bg="black")
-result_label.pack(pady=20)
-
-
-root.mainloop()
+    result_label = tk.Label(root, text="", font=("Helvetica", 14), fg="white", bg="black")
+    result_label.pack(pady=20)
 
 
-# In[ ]:
+    root.mainloop()
 
 
+if __name__ == "__main__":
+    main()

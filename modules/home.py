@@ -50,6 +50,9 @@ class ButtonDemo:
             messagebox.showerror("Launch failed", str(exc), parent=self.root)
 
     def install_modules(self):
+        if getattr(sys, "frozen", False):
+            messagebox.showinfo("Module Installation", "Dependencies are included in this installation.", parent=self.root)
+            return
         if not messagebox.askyesno("Install modules", "Install the dependencies into this Python environment?", parent=self.root):
             return
         try:

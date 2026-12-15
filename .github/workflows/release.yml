@@ -1,0 +1,128 @@
+name: Build and release Windows installer
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - VERSION
+      - main.py
+      - modules/**
+      - img/**
+      - ico/**
+      - requirements.txt
+      - installer/**
+      - .github/workflows/release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid VERSION" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Install build dependencies
+        run: python -m pip install -r requirements.txt "pyinstaller>=6.11,<7"
+      - name: Check source
+        shell: pwsh
+        run: |
+          python -m compileall -q main.py modules
+          if ($LASTEXITCODE -ne 0) { throw "Compilation failed" }
+          python main.py --self-check "$env:RUNNER_TEMP\source-check.json"
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content "$env:RUNNER_TEMP\source-check.json" -ErrorAction SilentlyContinue
+            throw "Source check failed"
+          }
+          Get-Content "$env:RUNNER_TEMP\source-check.json"
+      - name: Build application
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build, release | Out-Null
+          python -c "from PIL import Image; Image.open('ico/icons-phsc-100.png').save('build/retro-dark.ico', sizes=[(16,16),(32,32),(48,48),(64,64)])"
+          if ($LASTEXITCODE -ne 0) { throw "Icon generation failed" }
+          python -m PyInstaller --noconfirm --clean --windowed --name Retro-DARK --icon build/retro-dark.ico --add-data "img;img" --add-data "ico;ico" --add-data "requirements.txt;." --collect-submodules modules --hidden-import PyQt5.QtWebEngineWidgets main.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed" }
+      - name: Build installer
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed" }
+          }
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler not found" }
+          & $iscc "/DAppVersion=$env:APP_VERSION" installer\Retro-DARK.iss
+          if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
+      - name: Install and check packaged application
+        shell: pwsh
+        env:
+          APP_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          function Invoke-Checked([string]$File, [string[]]$Arguments) {
+            $info = [System.Diagnostics.ProcessStartInfo]::new()
+            $info.FileName = $File
+            $info.UseShellExecute = $false
+            foreach ($argument in $Arguments) { [void]$info.ArgumentList.Add($argument) }
+            $process = [System.Diagnostics.Process]::Start($info)
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { throw "$File failed with exit code $($process.ExitCode)" }
+          }
+          $install = Join-Path $env:RUNNER_TEMP "Retro-DARK installed"
+          $setup = (Resolve-Path "release\Retro-DARK-Setup-$env:APP_VERSION.exe").Path
+          Invoke-Checked $setup @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$install")
+          $report = Join-Path $env:RUNNER_TEMP "installed-check.json"
+          Invoke-Checked (Join-Path $install "Retro-DARK.exe") @("--self-check", $report)
+          $result = Get-Content $report -Raw | ConvertFrom-Json
+          if (-not $result.ok) { throw "Installed application check failed" }
+          Get-Content $report
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Retro-DARK-Setup-$env:APP_VERSION.exe" | Set-Content -Encoding ascii release\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: release
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "Release $tag already exists. Bump VERSION for a new release."
+            exit 0
+          fi
+          gh release create "$tag" "release/Retro-DARK-Setup-$VERSION.exe" release/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Retro-DARK $VERSION" \
+            --notes "Windows x64 installer. Download the setup executable and run it. SHA256SUMS.txt contains its checksum. This build is unsigned."

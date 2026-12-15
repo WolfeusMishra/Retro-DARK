@@ -1,5 +1,15 @@
 # Retro-DARK
 
+## Windows installer
+
+Download the Windows x64 setup executable from [Releases](https://github.com/OnlineAnuragMishra/Retro-DARK/releases/latest). Run it to install for your Windows user. Python is not required. The installer is unsigned, so Windows may display a publisher warning. Compare the included SHA256SUMS.txt with the downloaded file if desired.
+
+## Build the installer
+
+The release workflow builds on Windows using Python 3.11, PyInstaller and Inno Setup 6. To publish a new release, update VERSION and push to main. The workflow compiles the source, checks the packaged application after a silent installation, and publishes the installer and its SHA256 checksum. Review the workflow result in Actions. GUI interaction and camera capture still require a Windows desktop and a camera.
+
+For a local build, install Python 3.11, the requirements and PyInstaller, then follow the build commands in .github/workflows/release.yml. Compile installer/Retro-DARK.iss with Inno Setup 6 and pass the version from VERSION as AppVersion.
+
 Retro-DARK is a portable Python desktop suite based on the original DARK application. It retains the welcome screen, local account flow, home menu, scientific calculator, file organizer, photo viewer, camera and embedded browser.
 
 ## Requirements
