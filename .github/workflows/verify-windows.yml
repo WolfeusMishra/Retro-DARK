@@ -1,0 +1,72 @@
+name: Verify released Windows installer windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/verify-windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify published installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $version = (Get-Content VERSION -Raw).Trim()
+          $dir = Join-Path $env:RUNNER_TEMP "released-installer"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          gh release download "v$version" --repo $env:GITHUB_REPOSITORY --dir $dir --pattern "Retro-DARK-Setup-$version.exe" --pattern "SHA256SUMS.txt"
+          if ($LASTEXITCODE -ne 0) { throw "Release download failed" }
+          $setup = Join-Path $dir "Retro-DARK-Setup-$version.exe"
+          $expected = ((Get-Content (Join-Path $dir "SHA256SUMS.txt") -Raw).Trim() -split '\s+')[0]
+          $actual = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Installer checksum mismatch" }
+      - name: Install and open each application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Start-Program([string]$File, [string[]]$Arguments) {
+            $info = [System.Diagnostics.ProcessStartInfo]::new()
+            $info.FileName = $File
+            $info.UseShellExecute = $false
+            foreach ($argument in $Arguments) { [void]$info.ArgumentList.Add($argument) }
+            return [System.Diagnostics.Process]::Start($info)
+          }
+          $version = (Get-Content VERSION -Raw).Trim()
+          $setup = Join-Path $env:RUNNER_TEMP "released-installer\Retro-DARK-Setup-$version.exe"
+          $install = Join-Path $env:RUNNER_TEMP "Retro-DARK GUI check"
+          $installer = Start-Program $setup @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$install")
+          $installer.WaitForExit()
+          if ($installer.ExitCode -ne 0) { throw "Installation failed" }
+          $exe = Join-Path $install "Retro-DARK.exe"
+          foreach ($app in @("signin", "home", "calculator", "organizer", "photos", "camera", "browser", "create_account", "login")) {
+            $process = Start-Program $exe @("--app", $app)
+            try {
+              $deadline = (Get-Date).AddSeconds(25)
+              $window = [IntPtr]::Zero
+              while ((Get-Date) -lt $deadline) {
+                $process.Refresh()
+                if ($process.HasExited) { throw "$app exited early with code $($process.ExitCode)" }
+                $window = $process.MainWindowHandle
+                if ($window -ne [IntPtr]::Zero) { break }
+                Start-Sleep -Milliseconds 500
+              }
+              if ($window -eq [IntPtr]::Zero) { throw "$app did not open a window" }
+              Write-Host "$app opened successfully"
+            } finally {
+              if (-not $process.HasExited) {
+                taskkill /PID $process.Id /T /F | Out-Null
+              }
+              $process.Dispose()
+            }
+          }
