@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+*.db
+*.sqlite*
+.env
+.DS_Store
+captured_photo.jpg
